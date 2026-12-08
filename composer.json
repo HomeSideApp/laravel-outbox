@@ -1,0 +1,59 @@
+{
+    "name": "homeside/laravel-outbox",
+    "description": "Offline-first queue for Laravel clients: one table, per-entry transports, idempotent retries.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": [
+        "laravel",
+        "offline",
+        "outbox",
+        "queue",
+        "sync"
+    ],
+    "homepage": "https://github.com/HomeSideApp/laravel-outbox",
+    "authors": [
+        {
+            "name": "HomeSide",
+            "homepage": "https://github.com/HomeSideApp"
+        }
+    ],
+    "require": {
+        "php": "^8.3",
+        "illuminate/support": "^12.0|^13.0",
+        "illuminate/database": "^12.0|^13.0",
+        "illuminate/events": "^12.0|^13.0"
+    },
+    "require-dev": {
+        "laravel/pint": "^1.27",
+        "phpunit/phpunit": "^11.5|^12.0",
+        "orchestra/testbench": "^10.0|^11.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "HomeSide\\Outbox\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "HomeSide\\Outbox\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "HomeSide\\Outbox\\OutboxServiceProvider"
+            ]
+        }
+    },
+    "support": {
+        "issues": "https://github.com/HomeSideApp/laravel-outbox/issues",
+        "source": "https://github.com/HomeSideApp/laravel-outbox"
+    },
+    "scripts": {
+        "test": "phpunit",
+        "lint": "pint",
+        "test:lint": "pint --test"
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
