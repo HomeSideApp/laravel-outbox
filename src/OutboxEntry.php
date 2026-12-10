@@ -27,6 +27,7 @@ class OutboxEntry extends Model
         'idempotency_key',
         'entity',
         'entity_id',
+        'base_version',
         'sender',
         'attempts',
         'last_error',

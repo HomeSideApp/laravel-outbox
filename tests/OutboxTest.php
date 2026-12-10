@@ -226,6 +226,40 @@ final class OutboxTest extends TestCase
         $this->assertSame([(int) $wanted->id], array_map(fn (OutboxEntry $entry) => (int) $entry->id, array_values($batch)));
     }
 
+    public function test_enqueue_stores_the_base_version_of_the_edited_resource(): void
+    {
+        $entry = $this->outbox()->enqueue(
+            'put',
+            '/notes/1',
+            ['title' => 'Hola'],
+            'sync',
+            'note',
+            '1',
+            '2026-12-08T10:00:00+00:00',
+        );
+
+        $this->assertSame('2026-12-08T10:00:00+00:00', $entry->fresh()->base_version);
+    }
+
+    public function test_coalescing_replaces_the_base_version_with_the_newest_one(): void
+    {
+        $outbox = $this->outbox();
+        $first = $outbox->enqueue('put', '/notes/1', ['checked' => false], 'sync', 'note', '1', 'v1');
+
+        $second = $outbox->enqueue('put', '/notes/1', ['checked' => true], 'sync', 'note', '1', 'v2');
+
+        $this->assertSame($first->id, $second->id);
+        $this->assertSame('v2', $second->fresh()->base_version);
+        $this->assertSame(['checked' => true], $second->fresh()->body());
+    }
+
+    public function test_base_version_is_optional_and_defaults_to_null(): void
+    {
+        $entry = $this->outbox()->enqueue('put', '/notes/1', []);
+
+        $this->assertNull($entry->fresh()->base_version);
+    }
+
     private function markFailed(string $entity, ?string $entityId, string $error = 'boom'): OutboxEntry
     {
         $entry = $this->outbox()->enqueue('put', '/'.($entity ?? 'null').'/'.($entityId ?? 'null'), [], 'sync', $entity, $entityId);

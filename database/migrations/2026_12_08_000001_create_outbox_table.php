@@ -17,6 +17,12 @@ use Illuminate\Support\Facades\Schema;
  * app que adopta la tabla después no deben quedar sin la columna `sender` ni sin
  * los índices. En sqlite un CREATE INDEX repetido falla, así que cada índice se
  * comprueba antes de crearlo.
+ *
+ * `base_version` es la versión del recurso que el cliente editó (típicamente el
+ * `updated_at` del servidor): viaja con el push para que el servidor pueda
+ * stale-chequear sin que el llamador la pase de nuevo. Es nullable porque no
+ * todas las entidades tienen versión. Instalaciones viejas la reciben desde la
+ * migración aditiva `2026_12_08_000002`.
  */
 return new class extends Migration
 {
@@ -31,6 +37,7 @@ return new class extends Migration
                 $table->string('idempotency_key')->index();
                 $table->string('entity')->nullable();
                 $table->string('entity_id')->nullable();
+                $table->string('base_version')->nullable();
                 $table->string('sender')->nullable();
                 $table->unsignedInteger('attempts')->default(0);
                 $table->text('last_error')->nullable();

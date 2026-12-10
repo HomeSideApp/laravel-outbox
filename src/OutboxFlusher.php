@@ -17,6 +17,10 @@ use Illuminate\Contracts\Events\Dispatcher;
  *
  * No programa nada: el host decide cuándo llamar a `flush()` —al recuperar
  * conexión, al abrir la pantalla, desde un job.
+ *
+ * Cada resultado se registra en `outbox_sync_log` antes de aplicarlo, también
+ * el `applied` que borra la fila. El log es observabilidad y no cambia el
+ * resultado del flush: si está apagado no se escribe ni se toca la tabla.
  */
 final class OutboxFlusher
 {
@@ -92,6 +96,11 @@ final class OutboxFlusher
                         continue;
                     }
 
+                    // La foto va antes de aplicar: para `applied` eso significa
+                    // antes del evento y antes del delete, así la fila de log
+                    // sobrevive a la fila de `outbox`.
+                    $this->log($entry, $outcome);
+
                     switch ($outcome->kind()) {
                         case EntryOutcome::APPLIED:
                             $this->events->dispatch(new EntryApplied($entry, $outcome->response()));
@@ -140,6 +149,22 @@ final class OutboxFlusher
         }
 
         return new OutboxFlushReport($applied, $failed, $retried, $dropped, $skipped);
+    }
+
+    /**
+     * Registra el resultado en el log de sincronización, si está habilitado.
+     *
+     * El cap de bytes, el TTL y el interruptor viven en `outbox.sync_log`; el
+     * log no participa del estado de la cola, así que no altera los contadores
+     * del reporte.
+     */
+    private function log(OutboxEntry $entry, EntryOutcome $outcome): void
+    {
+        if (! (bool) $this->config->get('outbox.sync_log.enabled', true)) {
+            return;
+        }
+
+        OutboxSyncLog::record($entry, $outcome->kind(), $outcome->response(), $outcome->error());
     }
 
     /**

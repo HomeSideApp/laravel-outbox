@@ -36,6 +36,13 @@ final class Outbox
      * `path` sólo se normaliza a una barra inicial. El paquete no reescribe la
      * ruta, no antepone prefijos de versión y no toca query strings: no conoce
      * el contrato del servidor, así que cada app arma la URL que su API espera.
+     *
+     * `baseVersion` es la versión —típicamente el `updated_at` del servidor— del
+     * recurso que el cliente editó al encolar. Se guarda en la fila y el
+     * transporte la recibe con la entrada, así el servidor puede stale-chequear
+     * sin que el llamador tenga que pasarla otra vez al reintentar. Al
+     * coalescer gana la versión nueva: la versión nueva describe el contenido
+     * nuevo.
      */
     public function enqueue(
         string $op,
@@ -44,6 +51,7 @@ final class Outbox
         string $sender = 'sync',
         ?string $entity = null,
         ?string $entityId = null,
+        ?string $baseVersion = null,
     ): OutboxEntry {
         $op = strtolower($op);
         $path = '/'.ltrim($path, '/');
@@ -64,6 +72,7 @@ final class Outbox
             if ($existing !== null) {
                 $existing->forceFill([
                     'payload' => $encoded,
+                    'base_version' => $baseVersion,
                     'created_at' => $now,
                 ])->save();
 
@@ -78,6 +87,7 @@ final class Outbox
             'idempotency_key' => (string) Str::uuid(),
             'entity' => $entity,
             'entity_id' => $entityId,
+            'base_version' => $baseVersion,
             'sender' => $sender,
             'attempts' => 0,
             'last_error' => null,
@@ -168,6 +178,17 @@ final class Outbox
     public function clear(): void
     {
         $this->query()->delete();
+    }
+
+    /**
+     * Borra las filas del log de sincronización más viejas que el TTL.
+     *
+     * Es sólo un pasamanos: el host decide cuándo llamarlo (el paquete no
+     * programa nada). Devuelve las filas borradas.
+     */
+    public function pruneSyncLog(): int
+    {
+        return (new OutboxSyncLog)->prune();
     }
 
     /**

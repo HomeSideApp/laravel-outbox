@@ -35,12 +35,22 @@ return [
     'channels' => [
         'sync' => null,
     ],
+
+    'sync_log' => [
+        'enabled' => env('OUTBOX_SYNC_LOG_ENABLED', true),
+        'ttl_days' => env('OUTBOX_SYNC_LOG_TTL_DAYS', 7),
+        'max_bytes' => env('OUTBOX_SYNC_LOG_MAX_BYTES', 10240),
+    ],
 ];
 ```
 
 `channels` maps a channel name to a `Transport` class-string or a container
 service id. Entries store their channel in `sender`, and only that channel's
 transport processes them.
+
+`sync_log` is the observability switch: one row per flush outcome, snapshots
+capped at `max_bytes` per row, pruned after `ttl_days`. `enabled = false` writes
+nothing and does not need the table at all.
 
 `null` means the channel is only reachable when the app registers it in code —
 `sync` ships that way on purpose, so the package never picks an HTTP client or a
@@ -61,6 +71,7 @@ $outbox->enqueue(
     sender: 'sync',            // channel
     entity: 'note',            // optional: enables coalescing and per-entity retry
     entityId: '1',
+    baseVersion: '2026-12-08T09:59:00+00:00',  // optional: version the client edited
 );
 
 $outbox->pending();            // int
@@ -69,6 +80,7 @@ $outbox->all();                // [['id', 'op', 'path', 'state', 'attempts', 'la
 $outbox->failedIds('note');    // ['1', '2']
 $outbox->retry('note', ['1']); // failed -> pending, attempts reset; returns affected rows
 $outbox->clear();
+$outbox->pruneSyncLog();       // drops sync-log rows older than sync_log.ttl_days
 
 app(OutboxFlusher::class)->flush();  // the host decides when
 ```
@@ -76,10 +88,34 @@ app(OutboxFlusher::class)->flush();  // the host decides when
 **Coalescing.** When `entity` and `entityId` are both present, enqueuing the same
 op for the same entity on the same channel replaces the payload of the pending
 row that has not been attempted yet, instead of adding another one. Ticking and
-unticking an item offline used to enqueue two competing PUTs.
+unticking an item offline used to enqueue two competing PUTs. The coalesced row
+keeps the newest `base_version` too, because it describes the newest content.
+
+**Base version.** `baseVersion` is the version of the resource the client edited
+— usually the server's `updated_at`. It is stored on the entry (`base_version`)
+and travels with the push in `$entry->base_version`, so the server can
+stale-check without the caller passing it again on every retry. `null` means the
+client has no version.
 
 **Flush report.** `flush()` returns an `OutboxFlushReport` with `applied`,
 `failed`, `retried`, `dropped`, `skipped`, `unavailable` and `toArray()`.
+
+## Sync log
+
+The flusher writes one `outbox_sync_log` row per outcome — `applied`,
+`rejected`, `retry_later`, `dropped` — *before* applying it, so an applied row
+is logged before the entry is deleted. Each row keeps the channel, op, path,
+entity and idempotency key, the attempt number, the outcome, the error, and
+truncated `payload_snapshot` / `response_snapshot` (byte-capped by
+`sync_log.max_bytes`; a cut snapshot is intentionally not valid JSON).
+
+It is transport-agnostic on purpose: no status codes, no server contract. The
+flush report is the same whether the log is on or off, and with the log disabled
+the table is not needed. The host schedules pruning:
+
+```php
+$outbox->pruneSyncLog(); // int: rows deleted
+```
 
 ## The Transport contract
 
@@ -112,6 +148,9 @@ Return one outcome per entry, keyed by `idempotency_key`. Four kinds:
 | `rejected($key, $error)` | `state = failed`, `attempts + 1`, error kept |
 | `retryLater($key, $error)` | stays pending, `attempts + 1`, error kept, not re-sent in this flush |
 | `dropped($key)` | row deleted, no event |
+
+Every outcome, including `applied`, is also written to the sync log before it is
+applied.
 
 Throwing `HomeSide\Outbox\Transport\TransportUnavailable` means the batch could
 not be attempted at all (no network, device-level failure). It aborts the whole
